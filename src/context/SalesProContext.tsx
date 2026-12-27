@@ -784,7 +784,8 @@ export const SalesProProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
-      if (user) {
+      // Só entra com e-mail confirmado.
+      if (user && user.emailVerified) {
         setAuthMode('firebase');
         void loadFirebaseWorkspace(user);
       } else {
@@ -799,100 +800,15 @@ export const SalesProProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     await signInWithGoogle();
   };
 
-  const enterDemoMode = (role: UserRole, sellerId?: string) => {
-    const fresh = loadDemoWorkspace();
-    setData(fresh);
-    setIsPlatformAdmin(role === 'admin');
-    setNeedsCompanyOnboarding(false);
-    setActiveCompanyId(fresh.companies[0]?.id ?? DEFAULT_COMPANY_ID);
-    if (role === 'admin') {
-      setCurrentUser({
-        id: 'demo_admin',
-        uid: 'demo_admin',
-        email: 'admin@demo.salespro.br',
-        displayName: 'Administrador Geral',
-        role: 'admin',
-        companyId: DEFAULT_COMPANY_ID,
-        status: 'active',
-      });
-    } else if (role === 'manager') {
-      setCurrentUser({
-        id: 'demo_manager',
-        uid: 'demo_manager',
-        email: 'gerente@demo.salespro.br',
-        displayName: 'Marcos Viana (Gerente)',
-        role: 'manager',
-        companyId: DEFAULT_COMPANY_ID,
-        team: 'Enterprise',
-        status: 'active',
-      });
-    } else if (role === 'operator') {
-      setCurrentUser({
-        id: 'demo_operator',
-        uid: 'demo_operator',
-        email: 'caixa@demo.salespro.br',
-        displayName: 'Beatriz Souza (Operadora PDV)',
-        role: 'operator',
-        companyId: DEFAULT_COMPANY_ID,
-        maxDiscountPercent: 8,
-        status: 'active',
-      });
-    } else {
-      const target = fresh.sellers.find((s) => s.id === sellerId) ?? fresh.sellers[0];
-      setCurrentUser({
-        id: target.uid || target.id,
-        uid: target.uid || target.id,
-        email: target.email,
-        displayName: target.fullName,
-        role: 'seller',
-        companyId: DEFAULT_COMPANY_ID,
-        sellerId: target.id,
-        team: target.team,
-        status: target.status,
-      });
-    }
-    setAuthMode('demo');
+  const enterDemoMode = (_role: UserRole, _sellerId?: string) => {
+    // Modo demonstração desativado.
   };
 
   const loginWithSellerCredentials = async (
-    username: string,
-    password: string,
+    _username: string,
+    _password: string
   ): Promise<{ ok: boolean; error?: string }> => {
-    const fresh = loadDemoWorkspace();
-    const cleanUser = username.trim().toLowerCase();
-    const seller = fresh.sellers.find(
-      (s) => s.loginUsername.toLowerCase() === cleanUser || s.email.toLowerCase() === cleanUser,
-    );
-    if (!seller) {
-      return { ok: false, error: 'Login não encontrado. Verifique usuário ou e-mail do vendedor.' };
-    }
-    if (seller.status !== 'active') {
-      return { ok: false, error: 'Vendedor inativo. Solicite reativação ao Administrador.' };
-    }
-    if (seller.passwordHash) {
-      const incomingHash = await hashPasswordClient(password);
-      if (incomingHash !== seller.passwordHash) {
-        return { ok: false, error: 'Senha incorreta.' };
-      }
-    } else if (password.trim() !== 'salespro123') {
-      return { ok: false, error: 'Senha incorreta. Para vendedores demo iniciais, utilize salespro123.' };
-    }
-
-    setData(fresh);
-    setActiveCompanyId(seller.companyId ?? DEFAULT_COMPANY_ID);
-    setCurrentUser({
-      id: seller.uid || seller.id,
-      uid: seller.uid || seller.id,
-      email: seller.email,
-      displayName: seller.fullName,
-      role: 'seller',
-      companyId: seller.companyId ?? DEFAULT_COMPANY_ID,
-      sellerId: seller.id,
-      team: seller.team,
-      status: seller.status,
-    });
-    setAuthMode('demo');
-    return { ok: true };
+    return { ok: false, error: 'Acesso desativado. Entre com o Google.' };
   };
 
   const logout = async () => {
@@ -996,38 +912,7 @@ export const SalesProProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const seedFirestoreWithDemoData = async () => {
-    if (authMode !== 'firebase' || !currentUser || currentUser.role !== 'admin') return;
-    const seed = buildDemoDataset(new Date());
-    setLoadingData(true);
-    try {
-      for (const { id: sId, ...s } of seed.sellers) {
-        await setDoc(doc(db, 'sellers', sId), stripUndefined({ ...s, companyId: activeCompanyId, uid: currentUser.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
-      }
-      for (const { id: pId, ...p } of seed.products) {
-        await setDoc(doc(db, 'products', pId), stripUndefined({ ...p, companyId: activeCompanyId, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
-      }
-      for (const { id: gId, ...g } of seed.goals) {
-        await setDoc(doc(db, 'goals', gId), stripUndefined({ ...g, companyId: activeCompanyId, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
-      }
-      for (const { id: saleId, ...sale } of seed.sales) {
-        await setDoc(doc(db, 'sales', saleId), stripUndefined({ ...sale, companyId: activeCompanyId, sellerUid: currentUser.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
-      }
-      for (const { id: cId, ...c } of seed.commissions) {
-        await setDoc(doc(db, 'commissions', cId), stripUndefined({ ...c, companyId: activeCompanyId, sellerUid: currentUser.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
-      }
-      for (const { id: oId, ...o } of seed.opportunities) {
-        await setDoc(doc(db, 'opportunities', oId), stripUndefined({ ...o, companyId: activeCompanyId, sellerUid: currentUser.uid, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
-      }
-      const { id: _csId, ...demoCommData } = DEMO_COMMISSION_SETTINGS;
-      const { id: _nsId, ...demoNotifData } = DEMO_NOTIFICATION_SETTINGS;
-      await setDoc(doc(db, 'commissionSettings', 'default'), stripUndefined({ ...demoCommData, updatedBy: currentUser.displayName, updatedAt: serverTimestamp() }));
-      await setDoc(doc(db, 'notificationSettings', 'default'), stripUndefined({ ...demoNotifData, updatedAt: serverTimestamp() }));
-      if (firebaseUser) await loadFirebaseWorkspace(firebaseUser);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'demoSeed');
-    } finally {
-      setLoadingData(false);
-    }
+    // Dados de demonstração desativados.
   };
 
   const resetDemoWorkspace = () => {
