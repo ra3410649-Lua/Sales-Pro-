@@ -81,9 +81,6 @@ export const DashboardView: React.FC<{ onNavigate: (view: string) => void }> = (
           Ainda não há vendedores ou vendas cadastradas para esta empresa no Firestore. Cadastre sua equipe comercial.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          {currentUser?.role === 'admin' && (
-            
-          )}
           <button
             type="button"
             onClick={() => onNavigate('sellers')}
