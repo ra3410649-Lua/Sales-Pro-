@@ -19,7 +19,7 @@ import { useCompanyBrand } from '../hooks/useCompanyBrand';
 import { getCompanyDisplayName, getCompanyTaxIdLabel } from '../utils/companyBrand';
 
 export const DashboardView: React.FC<{ onNavigate: (view: string) => void }> = ({ onNavigate }) => {
-  const { data, filters, setFilters, authMode, currentUser, activeCompanyId, seedFirestoreWithDemoData } = useSalesPro();
+  const { data, filters, setFilters, authMode, currentUser, activeCompanyId } = useSalesPro();
 
   const activeCompany = useMemo(
     () => data.companies.find((c) => c.id === activeCompanyId) ?? null,
@@ -78,17 +78,11 @@ export const DashboardView: React.FC<{ onNavigate: (view: string) => void }> = (
       <div className="bg-white border border-slate-200 rounded-xl p-8 text-center max-w-xl mx-auto mt-10">
         <h2 className="text-lg font-semibold text-slate-900">Banco de dados conectado e pronto</h2>
         <p className="mt-2 text-sm text-slate-600">
-          Ainda não há vendedores ou vendas cadastradas para esta empresa no Firestore. Cadastre sua equipe comercial ou carregue o conjunto demonstrativo fictício para testar os cálculos.
+          Ainda não há vendedores ou vendas cadastradas para esta empresa no Firestore. Cadastre sua equipe comercial.
         </p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           {currentUser?.role === 'admin' && (
-            <button
-              type="button"
-              onClick={() => void seedFirestoreWithDemoData()}
-              className="px-4 py-2 text-sm font-semibold text-white bg-navy-900 rounded-lg hover:bg-navy-800 transition-colors"
-            >
-              Carregar Dados Fictícios de Demonstração
-            </button>
+            
           )}
           <button
             type="button"
