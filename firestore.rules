@@ -1,0 +1,995 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPlatformAdmin() {
+      return isEmailVerified() && (
+        (request.auth.token.email == 'ra3410649@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasUserDoc() {
+      return isEmailVerified() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function getUserRole() {
+      return getUserData().role;
+    }
+
+    function userCompanyId() {
+      return hasUserDoc() && ('companyId' in getUserData()) && getUserData().companyId is string
+        ? getUserData().companyId
+        : '';
+    }
+
+    function isSameCompany(companyId) {
+      return isPlatformAdmin() || (
+        hasUserDoc() &&
+        companyId is string &&
+        companyId.size() >= 1 &&
+        userCompanyId() == companyId
+      );
+    }
+
+    function isAdmin() {
+      return isPlatformAdmin() || (
+        hasUserDoc() &&
+        getUserRole() == 'admin' &&
+        getUserData().status == 'active'
+      );
+    }
+
+    function isManager() {
+      return isPlatformAdmin() || (
+        hasUserDoc() &&
+        getUserRole() == 'manager' &&
+        getUserData().status == 'active'
+      );
+    }
+
+    function isOperator() {
+      return hasUserDoc() &&
+        getUserRole() == 'operator' &&
+        getUserData().status == 'active';
+    }
+
+    function isOwner(uid) {
+      return isEmailVerified() && request.auth.uid == uid;
+    }
+
+    function ownsCompanyAfter(companyId) {
+      return isEmailVerified() &&
+        companyId is string &&
+        companyId.size() >= 1 &&
+        companyId.size() <= 128 &&
+        getAfter(/databases/$(database)/documents/companies/$(companyId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'companyId', 'maxDiscountPercent', 'sellerId', 'team', 'status', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['admin', 'manager', 'seller', 'operator'] &&
+        data.status in ['active', 'inactive'] &&
+        (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 128)) &&
+        (!('maxDiscountPercent' in data) || (data.maxDiscountPercent is number && data.maxDiscountPercent >= 0 && data.maxDiscountPercent <= 100)) &&
+        (!('sellerId' in data) || (data.sellerId is string && data.sellerId.size() <= 128)) &&
+        (!('team' in data) || (data.team is string && data.team.size() <= 80)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSeller(data) {
+      return data.keys().hasAll(['fullName', 'cpf', 'email', 'team', 'monthlyGoal', 'commissionPercent', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['companyId', 'fullName', 'cpf', 'email', 'phone', 'whatsapp', 'avatarUrl', 'admissionDate', 'jobTitle', 'team', 'dailyGoal', 'weeklyGoal', 'monthlyGoal', 'commissionPercent', 'status', 'loginUsername', 'passwordHash', 'uid', 'isDemoData', 'createdAt', 'updatedAt']) &&
+        (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 128)) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.cpf is string && data.cpf.size() >= 11 && data.cpf.size() <= 18 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.team is string && data.team.size() >= 1 && data.team.size() <= 80 &&
+        data.monthlyGoal is number && data.monthlyGoal >= 0 &&
+        data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 100 &&
+        data.status in ['active', 'inactive'] &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+        (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 30)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 400)) &&
+        (!('admissionDate' in data) || (data.admissionDate is string && data.admissionDate.size() <= 20)) &&
+        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 80)) &&
+        (!('dailyGoal' in data) || (data.dailyGoal is number && data.dailyGoal >= 0)) &&
+        (!('weeklyGoal' in data) || (data.weeklyGoal is number && data.weeklyGoal >= 0)) &&
+        (!('loginUsername' in data) || (data.loginUsername is string && data.loginUsername.size() <= 80)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 160)) &&
+        (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
+        (!('isDemoData' in data) || data.isDemoData is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['name', 'sku', 'category', 'unitPrice', 'commissionPercent', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'companyId', 'name', 'description', 'mainImageId', 'mainImageUrl', 'galleryImageIds',
+          'sku', 'barcode', 'category', 'subcategory', 'brand', 'unitOfMeasure',
+          'primarySupplierId', 'primarySupplierName', 'suppliers',
+          'purchasePrice', 'additionalCosts', 'totalCost', 'unitPrice',
+          'grossProfitUnit', 'grossMarginPercent', 'stockQty', 'minStockQty',
+          'costHistory', 'commissionPercent', 'active', 'archived', 'archivedAt', 'archivedReason',
+          'isDemoData', 'createdAt', 'updatedAt'
+        ]) &&
+        (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 128)) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        (!('mainImageId' in data) || (data.mainImageId is string && data.mainImageId.size() <= 160)) &&
+        (!('mainImageUrl' in data) || (data.mainImageUrl is string && data.mainImageUrl.size() <= 400)) &&
+        (!('galleryImageIds' in data) || (data.galleryImageIds is list && data.galleryImageIds.size() <= 20)) &&
+        data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 40 &&
+        (!('barcode' in data) || (data.barcode is string && data.barcode.size() <= 64)) &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        (!('subcategory' in data) || (data.subcategory is string && data.subcategory.size() <= 80)) &&
+        (!('brand' in data) || (data.brand is string && data.brand.size() <= 80)) &&
+        (!('unitOfMeasure' in data) || (data.unitOfMeasure is string && data.unitOfMeasure.size() <= 20)) &&
+        (!('primarySupplierId' in data) || (data.primarySupplierId is string && data.primarySupplierId.size() <= 128)) &&
+        (!('primarySupplierName' in data) || (data.primarySupplierName is string && data.primarySupplierName.size() <= 140)) &&
+        (!('suppliers' in data) || (data.suppliers is list && data.suppliers.size() <= 30)) &&
+        (!('purchasePrice' in data) || (data.purchasePrice is number && data.purchasePrice >= 0)) &&
+        (!('additionalCosts' in data) || (data.additionalCosts is number && data.additionalCosts >= 0)) &&
+        (!('totalCost' in data) || (data.totalCost is number && data.totalCost >= 0)) &&
+        data.unitPrice is number && data.unitPrice >= 0 &&
+        (!('grossProfitUnit' in data) || data.grossProfitUnit is number) &&
+        (!('grossMarginPercent' in data) || data.grossMarginPercent is number) &&
+        (!('stockQty' in data) || data.stockQty is number) &&
+        (!('minStockQty' in data) || (data.minStockQty is number && data.minStockQty >= 0)) &&
+        (!('costHistory' in data) || (data.costHistory is list && data.costHistory.size() <= 50)) &&
+        data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 100 &&
+        data.active is bool &&
+        (!('archived' in data) || data.archived is bool) &&
+        (!('archivedAt' in data) || data.archivedAt == null || (data.archivedAt is string && data.archivedAt.size() <= 40)) &&
+        (!('archivedReason' in data) || data.archivedReason == null || (data.archivedReason is string && data.archivedReason.size() <= 240)) &&
+        (!('isDemoData' in data) || data.isDemoData is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGoal(data) {
+      return data.keys().hasAll(['scope', 'period', 'targetId', 'targetName', 'monthKey', 'targetAmount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['companyId', 'scope', 'period', 'targetId', 'targetUid', 'targetName', 'monthKey', 'targetAmount', 'isDemoData', 'createdAt', 'updatedAt']) &&
+        (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 128)) &&
+        data.scope in ['individual', 'team', 'company'] &&
+        data.period in ['daily', 'weekly', 'monthly'] &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        (!('targetUid' in data) || (data.targetUid is string && data.targetUid.size() <= 128)) &&
+        data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 120 &&
+        data.monthKey is string && data.monthKey.size() >= 4 && data.monthKey.size() <= 10 &&
+        data.targetAmount is number && data.targetAmount >= 0 &&
+        (!('isDemoData' in data) || data.isDemoData is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll(['orderNumber', 'sellerId', 'sellerName', 'sellerUid', 'team', 'customerName', 'productId', 'productName', 'quantity', 'unitPrice', 'discount', 'totalAmount', 'paymentMethod', 'paymentStatus', 'orderStatus', 'saleDate', 'commissionAmount', 'commissionRateApplied', 'commissionEligible', 'history', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['companyId', 'orderNumber', 'sellerId', 'sellerName', 'sellerUid', 'team', 'customerName', 'productId', 'productName', 'quantity', 'unitPrice', 'discount', 'totalAmount', 'paymentMethod', 'paymentStatus', 'orderStatus', 'saleDate', 'notes', 'commissionAmount', 'commissionRateApplied', 'commissionEligible', 'history', 'isDemoData', 'createdAt', 'updatedAt']) &&
+        (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 128)) &&
+        data.orderNumber is string && data.orderNumber.size() >= 2 && data.orderNumber.size() <= 40 &&
+        data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
+        data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 120 &&
+        data.sellerUid is string && data.sellerUid.size() >= 1 && data.sellerUid.size() <= 128 &&
+        data.team is string && data.team.size() >= 1 && data.team.size() <= 80 &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 140 &&
+        data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
+        data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 140 &&
+        data.quantity is number && data.quantity > 0 &&
+        data.unitPrice is number && data.unitPrice >= 0 &&
+        data.discount is number && data.discount >= 0 &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 60 &&
+        data.paymentStatus in ['paid', 'pending', 'overdue', 'refunded'] &&
+        data.orderStatus in ['completed', 'processing', 'cancelled', 'returned'] &&
+        data.saleDate is string && data.saleDate.size() >= 8 && data.saleDate.size() <= 40 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.commissionAmount is number && data.commissionAmount >= 0 &&
+        data.commissionRateApplied is number && data.commissionRateApplied >= 0 &&
+        data.commissionEligible is bool &&
+        data.history is list && data.history.size() <= 25 &&
+        (data.history.size() == 0 || data.history[0] is map) &&
+        (!('isDemoData' in data) || data.isDemoData is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCommission(data) {
+      return data.keys().hasAll(['saleId', 'orderNumber', 'sellerId', 'sellerName', 'sellerUid', 'periodMonth', 'baseAmount', 'ratePercent', 'totalCommission', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['companyId', 'saleId', 'orderNumber', 'sellerId', 'sellerName', 'sellerUid', 'periodMonth', 'baseAmount', 'ratePercent', 'fixedBonus', 'tierBonus', 'totalCommission', 'status', 'approvedBy', 'approvedAt', 'paidAt', 'paymentReference', 'receiptCode', 'isDemoData', 'createdAt', 'updatedAt']) &&
+        (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 128)) &&
+        data.saleId is string && data.saleId.size() >= 1 && data.saleId.size() <= 128 &&
+        data.orderNumber is string && data.orderNumber.size() >= 2 && data.orderNumber.size() <= 40 &&
+        data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
+        data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 120 &&
+        data.sellerUid is string && data.sellerUid.size() >= 1 && data.sellerUid.size() <= 128 &&
+        data.periodMonth is string && data.periodMonth.size() >= 4 && data.periodMonth.size() <= 10 &&
+        data.baseAmount is number && data.baseAmount >= 0 &&
+        data.ratePercent is number && data.ratePercent >= 0 &&
+        data.totalCommission is number && data.totalCommission >= 0 &&
+        data.status in ['pending', 'approved', 'paid', 'cancelled'] &&
+        (!('fixedBonus' in data) || data.fixedBonus is number) &&
+        (!('tierBonus' in data) || data.tierBonus is number) &&
+        (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 120)) &&
+        (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 40)) &&
+        (!('paidAt' in data) || (data.paidAt is string && data.paidAt.size() <= 40)) &&
+        (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 120)) &&
+        (!('receiptCode' in data) || (data.receiptCode is string && data.receiptCode.size() <= 80)) &&
+        (!('isDemoData' in data) || data.isDemoData is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCommissionSettings(data) {
+      return data.keys().hasAll(['mode', 'fixedPerSale', 'defaultPercent', 'rankingFirstPlaceBonus', 'rankingSecondPlaceBonus', 'rankingThirdPlaceBonus', 'tiers', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['mode', 'fixedPerSale', 'defaultPercent', 'rankingFirstPlaceBonus', 'rankingSecondPlaceBonus', 'rankingThirdPlaceBonus', 'tiers', 'updatedBy', 'updatedAt']) &&
+        data.mode in ['progressive_goal', 'percentage', 'fixed_plus_percent', 'product_based'] &&
+        data.fixedPerSale is number && data.fixedPerSale >= 0 &&
+        data.defaultPercent is number && data.defaultPercent >= 0 && data.defaultPercent <= 100 &&
+        data.rankingFirstPlaceBonus is number && data.rankingFirstPlaceBonus >= 0 &&
+        data.rankingSecondPlaceBonus is number && data.rankingSecondPlaceBonus >= 0 &&
+        data.rankingThirdPlaceBonus is number && data.rankingThirdPlaceBonus >= 0 &&
+        data.tiers is list && data.tiers.size() <= 8 &&
+        (data.tiers.size() == 0 || data.tiers[0] is map) &&
+        data.updatedBy is string && data.updatedBy.size() <= 120 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationSettings(data) {
+      return data.keys().hasAll(['emailEnabled', 'whatsappEnabled', 'schedules', 'updatedAt']) &&
+        data.keys().hasOnly(['emailEnabled', 'smtpHost', 'smtpPort', 'senderEmail', 'whatsappEnabled', 'whatsappProvider', 'whatsappPhoneNumberId', 'schedules', 'updatedAt']) &&
+        data.emailEnabled is bool &&
+        data.whatsappEnabled is bool &&
+        (!('smtpHost' in data) || (data.smtpHost is string && data.smtpHost.size() <= 120)) &&
+        (!('smtpPort' in data) || data.smtpPort is number) &&
+        (!('senderEmail' in data) || (data.senderEmail is string && data.senderEmail.size() <= 160)) &&
+        (!('whatsappProvider' in data) || (data.whatsappProvider is string && data.whatsappProvider.size() <= 80)) &&
+        (!('whatsappPhoneNumberId' in data) || (data.whatsappPhoneNumberId is string && data.whatsappPhoneNumberId.size() <= 80)) &&
+        data.schedules is list && data.schedules.size() <= 16 &&
+        (data.schedules.size() == 0 || data.schedules[0] is map) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationLog(data) {
+      return data.keys().hasAll(['channel', 'eventType', 'recipient', 'subject', 'messagePreview', 'status', 'sentAt', 'createdAt']) &&
+        data.keys().hasOnly(['channel', 'eventType', 'recipient', 'subject', 'messagePreview', 'status', 'sentAt', 'createdAt']) &&
+        data.channel in ['email', 'whatsapp'] &&
+        data.eventType is string && data.eventType.size() <= 80 &&
+        data.recipient is string && data.recipient.size() <= 160 &&
+        data.subject is string && data.subject.size() <= 180 &&
+        data.messagePreview is string && data.messagePreview.size() <= 600 &&
+        data.status in ['queued', 'sent', 'simulated'] &&
+        data.sentAt is string && data.sentAt.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        data.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        data.actorUid is string && data.actorUid.size() <= 128 &&
+        data.actorName is string && data.actorName.size() <= 120 &&
+        data.actorRole in ['admin', 'manager', 'seller', 'operator'] &&
+        data.action is string && data.action.size() <= 80 &&
+        data.entityType is string && data.entityType.size() <= 60 &&
+        data.entityId is string && data.entityId.size() <= 128 &&
+        data.summary is string && data.summary.size() <= 300 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOpportunity(data) {
+      return data.keys().hasAll(['sellerId', 'sellerUid', 'team', 'leadName', 'stage', 'estimatedValue', 'monthKey', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['companyId', 'sellerId', 'sellerUid', 'team', 'leadName', 'stage', 'estimatedValue', 'monthKey', 'isDemoData', 'createdAt', 'updatedAt']) &&
+        (!('companyId' in data) || (data.companyId is string && data.companyId.size() <= 128)) &&
+        data.sellerId is string && data.sellerId.size() <= 128 &&
+        data.sellerUid is string && data.sellerUid.size() <= 128 &&
+        data.team is string && data.team.size() <= 80 &&
+        data.leadName is string && data.leadName.size() >= 2 && data.leadName.size() <= 140 &&
+        data.stage in ['lead', 'contacted', 'proposal', 'won', 'lost'] &&
+        data.estimatedValue is number && data.estimatedValue >= 0 &&
+        data.monthKey is string && data.monthKey.size() <= 10 &&
+        (!('isDemoData' in data) || data.isDemoData is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRolePermission(data) {
+      return data.keys().hasAll(['role', 'maxDiscountPercent', 'canApproveReturns', 'canCancelSales', 'canAccessFinance', 'canManagePurchases', 'canManageProducts', 'canManageSettings', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'role', 'maxDiscountPercent', 'canApproveReturns', 'canCancelSales',
+          'canAccessFinance', 'canManagePurchases', 'canManageProducts', 'canManageSettings',
+          'canViewHrSensitive', 'canManagePayroll', 'canAccessAccounting', 'canManagePayments', 'canEmitFiscal',
+          'updatedAt'
+        ]) &&
+        data.role in ['admin', 'manager', 'seller', 'operator'] &&
+        data.maxDiscountPercent is number && data.maxDiscountPercent >= 0 && data.maxDiscountPercent <= 100 &&
+        data.canApproveReturns is bool &&
+        data.canCancelSales is bool &&
+        data.canAccessFinance is bool &&
+        data.canManagePurchases is bool &&
+        data.canManageProducts is bool &&
+        data.canManageSettings is bool &&
+        (!('canViewHrSensitive' in data) || data.canViewHrSensitive is bool) &&
+        (!('canManagePayroll' in data) || data.canManagePayroll is bool) &&
+        (!('canAccessAccounting' in data) || data.canAccessAccounting is bool) &&
+        (!('canManagePayments' in data) || data.canManagePayments is bool) &&
+        (!('canEmitFiscal' in data) || data.canEmitFiscal is bool) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidErpBase(data) {
+      return data.keys().hasAll(['createdAt', 'updatedAt']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.size() <= 40;
+    }
+
+    function isValidCompany(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['name', 'status']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.status in ['active', 'inactive'] &&
+        (!('tradeName' in data) || (data.tradeName is string && data.tradeName.size() <= 160)) &&
+        (!('taxIdType' in data) || data.taxIdType in ['cnpj', 'cpf']) &&
+        (!('cnpj' in data) || (data.cnpj is string && data.cnpj.size() <= 30)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 40)) &&
+        (!('website' in data) || (data.website is string && data.website.size() <= 240)) &&
+        (!('taxRegime' in data) || data.taxRegime in ['mei', 'simples_nacional', 'lucro_presumido', 'lucro_real']) &&
+        (!('stateRegistration' in data) || (data.stateRegistration is string && data.stateRegistration.size() <= 40)) &&
+        (!('municipalRegistration' in data) || (data.municipalRegistration is string && data.municipalRegistration.size() <= 40)) &&
+        (!('cnae' in data) || (data.cnae is string && data.cnae.size() <= 30)) &&
+        (!('fiscalEnvironment' in data) || data.fiscalEnvironment in ['homologacao', 'producao']) &&
+        (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128)) &&
+        (!('address' in data) || (data.address is map && data.address.size() <= 10)) &&
+        (!('socialLinks' in data) || (data.socialLinks is map && data.socialLinks.size() <= 8)) &&
+        (!('fiscalDetails' in data) || (data.fiscalDetails is map && data.fiscalDetails.size() <= 8)) &&
+        (!('branding' in data) || (data.branding is map && data.branding.size() <= 5)) &&
+        (!('documentSettings' in data) || (data.documentSettings is map && data.documentSettings.size() <= 8));
+    }
+
+    function isValidMpIntegration(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'status', 'environment']) &&
+        data.keys().hasOnly([
+          'companyId', 'status', 'environment', 'mpUserId', 'mpNickname',
+          'mpEmail', 'connectedAt', 'expiresAt', 'lastRefreshAt',
+          'lastTestedAt', 'lastError', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.companyId is string && data.companyId.size() >= 1 && data.companyId.size() <= 128 &&
+        data.status in ['connected', 'disconnected', 'error'] &&
+        data.environment in ['sandbox', 'production'] &&
+        (!('mpUserId' in data) || data.mpUserId == null || (data.mpUserId is string && data.mpUserId.size() <= 80)) &&
+        (!('mpNickname' in data) || data.mpNickname == null || (data.mpNickname is string && data.mpNickname.size() <= 120)) &&
+        (!('mpEmail' in data) || data.mpEmail == null || (data.mpEmail is string && data.mpEmail.size() <= 160)) &&
+        (!('connectedAt' in data) || data.connectedAt == null || (data.connectedAt is string && data.connectedAt.size() <= 40)) &&
+        (!('expiresAt' in data) || data.expiresAt == null || (data.expiresAt is string && data.expiresAt.size() <= 40)) &&
+        (!('lastRefreshAt' in data) || data.lastRefreshAt == null || (data.lastRefreshAt is string && data.lastRefreshAt.size() <= 40)) &&
+        (!('lastTestedAt' in data) || data.lastTestedAt == null || (data.lastTestedAt is string && data.lastTestedAt.size() <= 40)) &&
+        (!('lastError' in data) || data.lastError == null || (data.lastError is string && data.lastError.size() <= 400)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    function isValidBankAccount(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'bankName', 'accountName', 'accountType', 'initialBalance', 'status']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.bankName is string && data.bankName.size() <= 120 &&
+        data.accountName is string && data.accountName.size() <= 120 &&
+        data.initialBalance is number &&
+        data.status in ['active', 'inactive'];
+    }
+
+    function isValidFinancialCategory(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'name', 'kind', 'color']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.name is string && data.name.size() <= 100 &&
+        data.kind in ['income', 'fixed_expense', 'variable_expense', 'cogs', 'tax', 'commission'];
+    }
+
+    function isValidFinancialTransaction(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'type', 'status', 'categoryId', 'accountId', 'amount', 'issueDate', 'dueDate']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.type in ['income', 'expense', 'transfer_out', 'transfer_in'] &&
+        data.status in ['paid', 'pending', 'overdue', 'cancelled', 'reconciled'] &&
+        data.amount is number && data.amount >= 0;
+    }
+
+    function isValidExpense(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'entryMode', 'supplierName', 'totalAmount', 'issueDate', 'dueDate', 'status']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.entryMode in ['manual', 'image_ocr', 'pdf_ocr'] &&
+        data.supplierName is string && data.supplierName.size() <= 160 &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        data.status in ['paid', 'pending', 'overdue', 'cancelled'];
+    }
+
+    function isValidSupplier(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'name', 'taxId', 'status']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.taxId is string && data.taxId.size() <= 24 &&
+        data.status in ['active', 'inactive'];
+    }
+
+    function isValidPurchaseOrder(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'orderNumber', 'supplierId', 'status', 'items', 'totalAmount']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.orderNumber is string && data.orderNumber.size() <= 40 &&
+        data.status in ['draft', 'ordered', 'received', 'cancelled'] &&
+        data.items is list && data.items.size() <= 100 &&
+        data.totalAmount is number && data.totalAmount >= 0;
+    }
+
+    function isValidStockMovement(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'productId', 'type', 'quantity', 'previousStock', 'newStock']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.productId is string && data.productId.size() <= 128 &&
+        data.type in ['in_purchase', 'out_sale', 'out_pos', 'in_return', 'manual_adjustment'] &&
+        data.quantity is number &&
+        data.previousStock is number &&
+        data.newStock is number;
+    }
+
+    function isValidCashRegisterSession(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'registerName', 'operatorUid', 'status', 'openingAmount', 'movements']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.registerName is string && data.registerName.size() <= 80 &&
+        data.status in ['open', 'closed'] &&
+        data.openingAmount is number && data.openingAmount >= 0 &&
+        data.movements is list && data.movements.size() <= 500;
+    }
+
+    function isValidPosSale(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'receiptNumber', 'sessionId', 'operatorUid', 'items', 'totalAmount', 'payments', 'status']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.receiptNumber is string && data.receiptNumber.size() <= 40 &&
+        data.items is list && data.items.size() <= 100 &&
+        data.payments is list && data.payments.size() <= 20 &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        data.status in ['completed', 'cancelled', 'returned'];
+    }
+
+    function isValidSaleReturn(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'returnNumber', 'originType', 'originId', 'resolution', 'items', 'totalAmount', 'status']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.originType in ['sale', 'pos'] &&
+        data.resolution in ['refund', 'store_credit', 'exchange'] &&
+        data.items is list && data.items.size() <= 100 &&
+        data.totalAmount is number && data.totalAmount >= 0 &&
+        data.status in ['completed', 'cancelled'];
+    }
+
+    function isValidDocument(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'title', 'category', 'fileName', 'mimeType', 'sizeBytes', 'storageKey']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.title is string && data.title.size() <= 160 &&
+        data.category in ['invoice', 'receipt', 'payment_proof', 'purchase_proof', 'quote', 'order', 'financial', 'other'] &&
+        data.fileName is string && data.fileName.size() <= 200 &&
+        data.sizeBytes is number && data.sizeBytes >= 0;
+    }
+
+    function isValidPaymentCharge(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'provider', 'method', 'idempotencyKey', 'amount', 'status']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.provider == 'mercadopago' &&
+        data.amount is number && data.amount >= 0 &&
+        data.status in ['pending', 'in_process', 'approved', 'rejected', 'cancelled', 'refunded', 'charged_back'];
+    }
+
+    function isValidFiscalDocument(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'type', 'isOfficialFiscal', 'number', 'status', 'customerName', 'amount']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.isOfficialFiscal is bool &&
+        data.type in ['commercial_receipt', 'payment_receipt', 'nfce', 'nfe', 'nfse'] &&
+        data.status in ['issued_local', 'pending_provider', 'authorized', 'cancelled', 'rejected'] &&
+        data.amount is number && data.amount >= 0;
+    }
+
+    function isValidEmployee(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'fullName', 'cpf', 'email', 'roleTitle', 'department', 'baseSalary', 'status']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.fullName is string && data.fullName.size() <= 140 &&
+        data.baseSalary is number && data.baseSalary >= 0 &&
+        data.status in ['active', 'vacation', 'leave', 'terminated'];
+    }
+
+    function isValidHrEvent(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'employeeId', 'type', 'referenceMonth', 'amount', 'status']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.type in ['vacation', 'absence', 'overtime', 'advance', 'benefit', 'thirteenth', 'termination', 'document'] &&
+        data.amount is number && data.amount >= 0;
+    }
+
+    function isValidPayrollRun(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'referenceMonth', 'status', 'entries', 'totalGross', 'totalNet']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.status in ['draft', 'reviewed', 'approved', 'closed'] &&
+        data.entries is list && data.entries.size() <= 500;
+    }
+
+    function isValidChartOfAccount(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'code', 'name', 'type', 'nature']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.type in ['asset', 'liability', 'equity', 'revenue', 'expense', 'cost'] &&
+        data.nature in ['debit', 'credit'];
+    }
+
+    function isValidTaxObligation(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'name', 'competenceMonth', 'dueDate', 'status']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.status in ['pending', 'delivered', 'paid', 'overdue'];
+    }
+
+    function isValidAnnualDeclaration(data) {
+      return isValidErpBase(data) &&
+        data.keys().hasAll(['companyId', 'year', 'declarationType', 'taxRegime', 'status', 'totalAnnualRevenue']) &&
+        data.companyId is string && data.companyId.size() <= 128 &&
+        data.declarationType in ['dasn_simei', 'defis'] &&
+        data.status in ['draft', 'checked', 'exported_for_accountant', 'confirmed_manual'];
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner(userId) ||
+        isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId))
+      );
+      allow list: if isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() ||
+          (incoming().role == 'seller' && (!('companyId' in incoming()) || incoming().companyId == '' || incoming().companyId == 'comp_pending' || ownsCompanyAfter(incoming().companyId))) ||
+          (incoming().role == 'admin' && ('companyId' in incoming()) && ownsCompanyAfter(incoming().companyId))
+        );
+      allow update: if isValidId(userId) && isEmailVerified() && isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() || (
+            isAdmin() &&
+            isSameCompany(existing().companyId) &&
+            incoming().companyId == existing().companyId
+          ) || (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          ) || (
+            isOwner(userId) &&
+            (!('companyId' in existing()) || existing().companyId == '' || existing().companyId == 'comp_pending') &&
+            incoming().role == 'admin' &&
+            incoming().status == existing().status &&
+            ('companyId' in incoming()) &&
+            ownsCompanyAfter(incoming().companyId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['companyId', 'role', 'displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isPlatformAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isPlatformAdmin();
+      allow list: if isPlatformAdmin();
+      allow create, update, delete: if isValidId(uid) && isPlatformAdmin();
+    }
+
+    match /sellers/{sellerId} {
+      allow get: if isValidId(sellerId) && (
+        isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && (resource.data.uid == request.auth.uid || resource.data.email == request.auth.token.email))
+      );
+      allow list: if isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && (resource.data.uid == request.auth.uid || resource.data.email == request.auth.token.email));
+      allow create: if isValidId(sellerId) && isAdmin() && isSameCompany(incoming().companyId) && isValidSeller(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(sellerId) && isEmailVerified() && isValidSeller(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isPlatformAdmin() || (
+            isAdmin() && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId
+          ) || (
+            isManager() && isSameCompany(existing().companyId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['dailyGoal', 'weeklyGoal', 'monthlyGoal', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(sellerId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (isPlatformAdmin() || isSameCompany(resource.data.companyId));
+      allow list: if isPlatformAdmin() || isSameCompany(resource.data.companyId);
+      allow create: if isValidId(productId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidProduct(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidProduct(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(productId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /goals/{goalId} {
+      allow get: if isValidId(goalId) && (
+        isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && isSameCompany(resource.data.companyId) && (resource.data.scope == 'company' || resource.data.targetId == request.auth.uid || resource.data.targetUid == request.auth.uid))
+      );
+      allow list: if isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && isSameCompany(resource.data.companyId) && (resource.data.scope == 'company' || resource.data.targetId == request.auth.uid || resource.data.targetUid == request.auth.uid));
+      allow create: if isValidId(goalId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidGoal(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(goalId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidGoal(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(goalId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+    }
+
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId) && (
+        isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && isSameCompany(resource.data.companyId) && resource.data.sellerUid == request.auth.uid)
+      );
+      allow list: if isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && isSameCompany(resource.data.companyId) && resource.data.sellerUid == request.auth.uid);
+      allow create: if isValidId(saleId) && isEmailVerified() && isValidSale(incoming()) &&
+        isSameCompany(incoming().companyId) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time && (
+          isPlatformAdmin() || isAdmin() || isManager() || incoming().sellerUid == request.auth.uid
+        );
+      allow update: if isValidId(saleId) && isEmailVerified() && isValidSale(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().sellerUid == existing().sellerUid && (
+          isPlatformAdmin() || (
+            isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && (
+              isAdmin() ||
+              isManager() || (
+                existing().sellerUid == request.auth.uid &&
+                !(existing().orderStatus in ['cancelled', 'returned']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(saleId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /commissions/{commissionId} {
+      allow get: if isValidId(commissionId) && (
+        isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && isSameCompany(resource.data.companyId) && resource.data.sellerUid == request.auth.uid)
+      );
+      allow list: if isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && isSameCompany(resource.data.companyId) && resource.data.sellerUid == request.auth.uid);
+      allow create: if isValidId(commissionId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidCommission(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().status in ['pending', 'cancelled'];
+      allow update: if isValidId(commissionId) && isEmailVerified() && isValidCommission(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().sellerUid == existing().sellerUid && (
+          isPlatformAdmin() || (
+            isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && (
+              isAdmin() || (
+                isManager() &&
+                existing().status != 'paid' &&
+                incoming().status in ['pending', 'cancelled'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'baseAmount', 'ratePercent', 'totalCommission', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(commissionId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /commissionSettings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(settingId) && isPlatformAdmin() && isValidCommissionSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(settingId) && isPlatformAdmin();
+    }
+
+    match /notificationSettings/{settingId} {
+      allow get: if isValidId(settingId) && (isPlatformAdmin() || isAdmin() || isManager());
+      allow list: if isPlatformAdmin() || isAdmin() || isManager();
+      allow create, update: if isValidId(settingId) && isPlatformAdmin() && isValidNotificationSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(settingId) && isPlatformAdmin();
+    }
+
+    match /notificationLogs/{logId} {
+      allow get: if isValidId(logId) && (isPlatformAdmin() || isAdmin() || isManager());
+      allow list: if isPlatformAdmin() || isAdmin() || isManager();
+      allow create: if isValidId(logId) && (isPlatformAdmin() || isAdmin() || isManager()) && isValidNotificationLog(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if isValidId(logId) && isPlatformAdmin();
+    }
+
+    match /activityLogs/{logId} {
+      allow get: if isValidId(logId) && (isPlatformAdmin() || isAdmin() || isManager());
+      allow list: if isPlatformAdmin() || isAdmin() || isManager();
+      allow create: if isValidId(logId) && isEmailVerified() && isValidActivityLog(incoming()) &&
+        incoming().actorUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if isValidId(logId) && isPlatformAdmin();
+    }
+
+    match /opportunities/{oppId} {
+      allow get: if isValidId(oppId) && (
+        isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && isSameCompany(resource.data.companyId) && resource.data.sellerUid == request.auth.uid)
+      );
+      allow list: if isPlatformAdmin() ||
+        ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)) ||
+        (isEmailVerified() && isSameCompany(resource.data.companyId) && resource.data.sellerUid == request.auth.uid);
+      allow create: if isValidId(oppId) && isEmailVerified() && isSameCompany(incoming().companyId) && isValidOpportunity(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        (isPlatformAdmin() || isAdmin() || isManager() || incoming().sellerUid == request.auth.uid);
+      allow update: if isValidId(oppId) && isEmailVerified() && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidOpportunity(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        (isPlatformAdmin() || isAdmin() || isManager() || existing().sellerUid == request.auth.uid);
+      allow delete: if isValidId(oppId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    // --- ERP Extended Multi-Tenant Collections ---
+
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && (
+        isPlatformAdmin() ||
+        (isEmailVerified() && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid) ||
+        isSameCompany(companyId)
+      );
+      allow list: if isPlatformAdmin() || (
+        isEmailVerified() && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid
+      );
+      allow create: if isValidId(companyId) && isEmailVerified() && isValidCompany(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        (isPlatformAdmin() || (('ownerUid' in incoming()) && incoming().ownerUid == request.auth.uid));
+      allow update: if isValidId(companyId) && isEmailVerified() && isValidCompany(incoming()) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && (
+          isPlatformAdmin() || (
+            isSameCompany(companyId) && isAdmin() &&
+            (('ownerUid' in existing()) ? incoming().ownerUid == existing().ownerUid : !('ownerUid' in incoming()))
+          )
+        );
+      allow delete: if isValidId(companyId) && isPlatformAdmin();
+    }
+
+    // Non-secret Mercado Pago integration metadata per company (tokens stay encrypted ONLY in backend vault)
+    match /mpIntegrations/{companyId} {
+      allow get: if isValidId(companyId) && (isPlatformAdmin() || (isSameCompany(companyId) && (isAdmin() || isManager())));
+      allow list: if isPlatformAdmin() || (isEmailVerified() && (isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(companyId) && isValidMpIntegration(incoming()) &&
+        incoming().companyId == companyId &&
+        (isPlatformAdmin() || (isSameCompany(companyId) && isAdmin())) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(companyId) && isValidMpIntegration(incoming()) &&
+        incoming().companyId == companyId &&
+        incoming().createdAt == existing().createdAt &&
+        (isPlatformAdmin() || (isSameCompany(companyId) && isAdmin())) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(companyId) && (isPlatformAdmin() || (isSameCompany(companyId) && isAdmin()));
+    }
+
+    match /rolePermissions/{roleId} {
+      allow get: if isValidId(roleId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isValidId(roleId) && isPlatformAdmin() && isValidRolePermission(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(roleId) && isPlatformAdmin();
+    }
+
+    match /bankAccounts/{accountId} {
+      allow get: if isValidId(accountId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(accountId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidBankAccount(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(accountId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidBankAccount(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(accountId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /financialCategories/{catId} {
+      allow get: if isValidId(catId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(catId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidFinancialCategory(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(catId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidFinancialCategory(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(catId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /financialTransactions/{txId} {
+      allow get: if isValidId(txId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(txId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidFinancialTransaction(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(txId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidFinancialTransaction(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(txId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(expenseId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidExpense(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(expenseId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidExpense(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(expenseId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(supplierId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidSupplier(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(supplierId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidSupplier(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(supplierId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /purchaseOrders/{poId} {
+      allow get: if isValidId(poId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(poId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidPurchaseOrder(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(poId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidPurchaseOrder(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(poId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /stockMovements/{moveId} {
+      allow get: if isValidId(moveId) && (isPlatformAdmin() || ((isAdmin() || isManager() || isOperator()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager() || isOperator()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(moveId) && (isAdmin() || isManager() || isOperator()) && isSameCompany(incoming().companyId) && isValidStockMovement(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(moveId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(existing().companyId))) && incoming().companyId == existing().companyId && isValidStockMovement(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(moveId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /cashRegisterSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && (isPlatformAdmin() || ((isAdmin() || isManager() || isOperator()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager() || isOperator()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(sessionId) && (isAdmin() || isManager() || isOperator()) && isSameCompany(incoming().companyId) && isValidCashRegisterSession(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId) && (isAdmin() || isManager() || isOperator()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidCashRegisterSession(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(sessionId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /posSales/{posId} {
+      allow get: if isValidId(posId) && (isPlatformAdmin() || ((isAdmin() || isManager() || isOperator()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager() || isOperator()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(posId) && (isAdmin() || isManager() || isOperator()) && isSameCompany(incoming().companyId) && isValidPosSale(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(posId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidPosSale(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(posId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /saleReturns/{returnId} {
+      allow get: if isValidId(returnId) && (isPlatformAdmin() || ((isAdmin() || isManager() || isOperator()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager() || isOperator()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(returnId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidSaleReturn(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(returnId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidSaleReturn(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(returnId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /documents/{docId} {
+      allow get: if isValidId(docId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(docId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidDocument(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidDocument(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(docId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    // --- Phase 2 ERP Multi-Tenant Collections ---
+
+    match /paymentCharges/{chargeId} {
+      allow get: if isValidId(chargeId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(chargeId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidPaymentCharge(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(chargeId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidPaymentCharge(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(chargeId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /fiscalDocuments/{docId} {
+      allow get: if isValidId(docId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(docId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidFiscalDocument(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidFiscalDocument(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(docId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    // Strictly Admin-only & company-isolated: contains employee CPF, salary, bank details, and PIX keys (LGPD PII protection)
+    match /employees/{empId} {
+      allow get: if isValidId(empId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(empId) && isAdmin() && isSameCompany(incoming().companyId) && isValidEmployee(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(empId) && isAdmin() && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidEmployee(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(empId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /hrEvents/{eventId} {
+      allow get: if isValidId(eventId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(eventId) && isAdmin() && isSameCompany(incoming().companyId) && isValidHrEvent(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(eventId) && isAdmin() && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidHrEvent(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(eventId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /payrollRuns/{runId} {
+      allow get: if isValidId(runId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(runId) && isAdmin() && isSameCompany(incoming().companyId) && isValidPayrollRun(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(runId) && isAdmin() && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidPayrollRun(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(runId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /chartOfAccounts/{coaId} {
+      allow get: if isValidId(coaId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(coaId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidChartOfAccount(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(coaId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidChartOfAccount(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(coaId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /taxObligations/{obId} {
+      allow get: if isValidId(obId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(obId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidTaxObligation(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(obId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidTaxObligation(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(obId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+
+    match /annualDeclarations/{declId} {
+      allow get: if isValidId(declId) && (isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId)));
+      allow list: if isPlatformAdmin() || ((isAdmin() || isManager()) && isSameCompany(resource.data.companyId));
+      allow create: if isValidId(declId) && (isAdmin() || isManager()) && isSameCompany(incoming().companyId) && isValidAnnualDeclaration(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(declId) && (isAdmin() || isManager()) && isSameCompany(existing().companyId) && incoming().companyId == existing().companyId && isValidAnnualDeclaration(incoming()) && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isValidId(declId) && (isPlatformAdmin() || (isAdmin() && isSameCompany(resource.data.companyId)));
+    }
+  }
+}

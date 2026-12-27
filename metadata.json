@@ -1,0 +1,6 @@
+{
+  "name": "SalesPro — Gestão Inteligente de Vendas",
+  "description": "Plataforma SaaS completa para gestão de equipes comerciais, metas de vendas, cálculo automático de comissões, notificações e relatórios executivos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
