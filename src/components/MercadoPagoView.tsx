@@ -134,7 +134,7 @@ export const MercadoPagoView: React.FC = () => {
         if (reconciled > 0) {
           setFeedback({
             type: 'ok',
-            text: `${reconciled} pagamento(s) confirmado(s) por webhook/servidor e conciliado(s) automaticamente.`,
+            text: `${reconciled} cobrança(s) com status atualizado. Confira na lista se está aprovada antes de entregar o produto.`,
           });
         }
       }

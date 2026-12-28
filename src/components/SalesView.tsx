@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Ban, Edit2, History, Plus, Printer, Search, X } from 'lucide-react';
+import { Ban, Edit2, History, Plus, Printer, Trash2, Search, X } from 'lucide-react';
 import { useSalesPro } from '../context/SalesProContext';
 import type { OrderStatus, PaymentStatus, Sale } from '../types/salespro';
 import {
@@ -15,7 +15,7 @@ import { resolveCompanyBrandColors } from '../utils/companyBrand';
 export const SalesView: React.FC<{
   openNewSignal?: number;
 }> = ({ openNewSignal }) => {
-  const { data, currentUser, activeSeller, activeCompanyId, saveSale, cancelOrReturnSale } = useSalesPro();
+  const { data, currentUser, activeSeller, activeCompanyId, saveSale, cancelOrReturnSale, deleteSale } = useSalesPro();
   const activeCompany = useMemo(
     () => data.companies.find((c) => c.id === activeCompanyId) ?? null,
     [data.companies, activeCompanyId],
@@ -57,7 +57,10 @@ export const SalesView: React.FC<{
   const [quantity, setQuantity] = useState(1);
   const [unitPrice, setUnitPrice] = useState(defaultProduct?.unitPrice ?? 0);
   const [discount, setDiscount] = useState(0);
-  const [paymentMethod, setPaymentMethod] = useState('PIX Corporativo');
+  const [paymentMethod, setPaymentMethod] = useState('Pix');
+  const [interestRate, setInterestRate] = useState(() => {
+    try { return localStorage.getItem('salespro_taxa_juros') ?? ''; } catch { return ''; }
+  });
   const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>('paid');
   const [orderStatus, setOrderStatus] = useState<OrderStatus>('completed');
   const [saleDate, setSaleDate] = useState(new Date().toISOString().slice(0, 16));
@@ -66,7 +69,7 @@ export const SalesView: React.FC<{
   const [saving, setSaving] = useState(false);
 
   const openNewSaleModal = React.useCallback(() => {
-    const nextNum = `PED-${new Date().getFullYear()}-${String(1011 + companySales.length)}`;
+    const nextNum = `PED-${new Date().getFullYear()}-${String(Math.max(1010, ...companySales.map((x) => Number(x.orderNumber.split('-').pop()) || 0)) + 1)}`;
     const prod = companyProducts[0];
     setEditingId(undefined);
     setOrderNumber(nextNum);
@@ -76,7 +79,7 @@ export const SalesView: React.FC<{
     setQuantity(1);
     setUnitPrice(prod?.unitPrice ?? 0);
     setDiscount(0);
-    setPaymentMethod('PIX Corporativo');
+    setPaymentMethod('Pix');
     setPaymentStatus('paid');
     setOrderStatus('completed');
     setSaleDate(new Date().toISOString().slice(0, 16));
@@ -100,7 +103,9 @@ export const SalesView: React.FC<{
     setQuantity(sale.quantity);
     setUnitPrice(sale.unitPrice);
     setDiscount(sale.discount);
-    setPaymentMethod(sale.paymentMethod);
+    setPaymentMethod(sale.paymentMethod.match(/^Crédito parcelado \d+x/)?.[0] ?? sale.paymentMethod);
+    const savedRate = sale.paymentMethod.match(/\(([\d.,]+)% a\.m\./)?.[1];
+    if (savedRate) setInterestRate(savedRate);
     setPaymentStatus(sale.paymentStatus);
     setOrderStatus(sale.orderStatus);
     setSaleDate(sale.saleDate.slice(0, 16));
@@ -130,6 +135,14 @@ export const SalesView: React.FC<{
   const previewTotal = calculateSaleTotal(quantity, unitPrice, discount);
   const previewEligible = isSaleCommissionEligible(orderStatus, paymentStatus);
 
+  // Juros compostos (tabela Price) com a taxa mensal digitada.
+  const installments = Number(paymentMethod.match(/^Crédito parcelado (\d+)x/)?.[1] ?? 0);
+  const installmentValue = (n: number) => {
+    const i = (Number(interestRate.replace(',', '.')) || 0) / 100;
+    const value = i > 0 ? (previewTotal * i) / (1 - Math.pow(1 + i, -n)) : previewTotal / n;
+    return Math.round(value * 100) / 100;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -148,7 +161,9 @@ export const SalesView: React.FC<{
         quantity,
         unitPrice,
         discount,
-        paymentMethod,
+        paymentMethod: installments
+          ? `Crédito parcelado ${installments}x ${formatBRL(installmentValue(installments))} (${interestRate.slice(0, 5) || '0'}% a.m.)`.slice(0, 60)
+          : paymentMethod,
         paymentStatus,
         orderStatus,
         saleDate,
@@ -347,6 +362,21 @@ export const SalesView: React.FC<{
                             >
                               <Edit2 className="w-4 h-4" />
                             </button>
+                            {currentUser?.role === 'admin' && (
+                              <button
+                                type="button"
+                                aria-label={`Excluir ${s.orderNumber}`}
+                                title="Excluir venda"
+                                onClick={() => {
+                                  if (window.confirm(`Excluir a venda ${s.orderNumber}? Não dá para desfazer.`)) {
+                                    deleteSale(s.id).catch((err) => window.alert(err instanceof Error ? err.message : 'Erro ao excluir.'));
+                                  }
+                                }}
+                                className="p-1.5 text-slate-500 hover:text-red-700 rounded-md hover:bg-red-50"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                             {s.orderStatus !== 'cancelled' && s.orderStatus !== 'returned' && (
                               <button
                                 type="button"
@@ -515,15 +545,50 @@ export const SalesView: React.FC<{
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Forma de Pagamento</label>
                 <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  value={paymentMethod.startsWith('Crédito parcelado') ? 'Crédito parcelado' : paymentMethod}
+                  onChange={(e) =>
+                    setPaymentMethod(e.target.value === 'Crédito parcelado' ? 'Crédito parcelado 2x' : e.target.value)
+                  }
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
                 >
-                  <option value="PIX Corporativo">PIX Corporativo</option>
-                  <option value="Transferência TED">Transferência TED</option>
-                  <option value="Cartão Corporativo">Cartão Corporativo</option>
-                  <option value="Boleto Bancário">Boleto Bancário</option>
+                  {['Pix', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito à vista', 'Crédito parcelado'].map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                  {!/^(Pix|Dinheiro|Cartão de débito|Cartão de crédito à vista|Crédito parcelado.*)$/.test(paymentMethod) && (
+                    <option value={paymentMethod}>{paymentMethod}</option>
+                  )}
                 </select>
+                {installments > 0 && (
+                  <label className="mt-2 block text-xs font-semibold text-slate-700">
+                    Taxa de juros ao mês (%)
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={interestRate}
+                      onChange={(e) => {
+                        const v = e.target.value.replace(/[^\d.,]/g, '');
+                        setInterestRate(v);
+                        try { localStorage.setItem('salespro_taxa_juros', v); } catch { /* sem armazenamento */ }
+                      }}
+                      className="mt-1 w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                    />
+                  </label>
+                )}
+                {paymentMethod.startsWith('Crédito parcelado') && (
+                  <select
+                    aria-label="Número de parcelas"
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    className="mt-2 w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                  >
+                    {Array.from({ length: 11 }, (_, i) => i + 2).map((n) => (
+                      <option key={n} value={`Crédito parcelado ${n}x`}>
+                        {n}x de {formatBRL(installmentValue(n))} (total {formatBRL(installmentValue(n) * n)})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div>
