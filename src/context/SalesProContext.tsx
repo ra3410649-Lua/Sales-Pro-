@@ -365,6 +365,7 @@ interface SalesProContextValue {
     notes?: string;
   }) => Promise<void>;
   cancelOrReturnSale: (saleId: string, newStatus: 'cancelled' | 'returned', reason: string) => Promise<void>;
+  deleteSale: (saleId: string) => Promise<void>;
   approveCommission: (commissionId: string) => Promise<void>;
   payCommission: (commissionId: string, paymentReference: string, paidAt: string) => Promise<void>;
   saveCommissionSettings: (settings: CommissionSettings, recalculatePending: boolean) => Promise<void>;
@@ -954,6 +955,17 @@ export const SalesProProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const saveSeller = async (sellerInput: Omit<Seller, 'id'> & { id?: string }, rawPassword?: string) => {
     const id = sellerInput.id || makeId('sel');
     const existing = data.sellers.find((s) => s.id === id);
+    const digits = (v?: string) => (v ?? '').replace(/\D/g, '');
+    const norm = (v?: string) => (v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const clash = data.sellers.find(
+      (o) =>
+        o.id !== id &&
+        o.companyId === activeCompanyId &&
+        ((digits(sellerInput.cpf) && digits(o.cpf) === digits(sellerInput.cpf)) ||
+          (norm(sellerInput.email) && norm(o.email) === norm(sellerInput.email)) ||
+          norm(o.fullName) === norm(sellerInput.fullName)),
+    );
+    if (clash) throw new Error(`Vendedor já cadastrado: ${clash.fullName} (mesmo nome, CPF ou e-mail).`);
     const passwordHash =
       rawPassword && rawPassword.trim().length > 0
         ? await hashPasswordClient(rawPassword.trim())
@@ -1207,6 +1219,17 @@ export const SalesProProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const id = input.id || makeId('sale');
     const existingSale = data.sales.find((s) => s.id === id);
+    const orderKey = input.orderNumber.trim().toLowerCase();
+    if (
+      data.sales.some(
+        (s) =>
+          s.id !== id &&
+          s.companyId === (existingSale?.companyId ?? activeCompanyId) &&
+          s.orderNumber.trim().toLowerCase() === orderKey,
+      )
+    ) {
+      throw new Error(`Já existe uma venda com o número ${input.orderNumber}.`);
+    }
     const totalAmount = calculateSaleTotal(input.quantity, input.unitPrice, input.discount);
     const monthKey = getMonthKey(input.saleDate);
 
@@ -1388,6 +1411,7 @@ export const SalesProProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
         if (stockEntry && updatedProduct) {
           await persistErpDoc('stockMovements', stockEntry.id, stockEntry as unknown as Record<string, unknown>, false);
+          await persistErpDoc('products', updatedProduct.id, updatedProduct as unknown as Record<string, unknown>, true);
         }
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `sales/${id}`);
@@ -1491,6 +1515,10 @@ export const SalesProProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (linkedTx) {
           await persistErpDoc('financialTransactions', linkedTx.id, { ...linkedTx, status: 'cancelled' }, true);
         }
+        if (restockEntry && prod) {
+          await persistErpDoc('stockMovements', restockEntry.id, restockEntry as unknown as Record<string, unknown>, false);
+          await persistErpDoc('products', prod.id, { ...prod, stockQty: restockEntry.newStock } as unknown as Record<string, unknown>, true);
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `sales/${saleId}`);
       }
@@ -1517,6 +1545,28 @@ export const SalesProProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       saleId,
       `${newStatus === 'cancelled' ? 'Cancelou' : 'Marcou devolução do'} pedido ${sale.orderNumber}. Comissão cancelada e financeiro ajustado.`,
     );
+  };
+
+  const deleteSale = async (saleId: string) => {
+    if (currentUser?.role !== 'admin') throw new Error('Somente o Administrador pode excluir vendas.');
+    const sale = data.sales.find((s) => s.id === saleId);
+    if (!sale) return;
+    const comm = data.commissions.find((c) => c.saleId === saleId);
+    if (comm?.status === 'paid') throw new Error('A comissão desta venda já foi paga. Cancele em vez de excluir.');
+    const tx = data.financialTransactions.find((t) => t.idempotencyKey === `sale_income:${saleId}`);
+    // Primeiro cancela: devolve estoque, zera comissão e ajusta o financeiro.
+    if (sale.orderStatus !== 'cancelled' && sale.orderStatus !== 'returned') {
+      await cancelOrReturnSale(saleId, 'cancelled', 'Venda excluída');
+    }
+    if (authMode === 'firebase') {
+      try {
+        await deleteDoc(doc(db, 'sales', saleId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `sales/${saleId}`);
+      }
+    }
+    setData((prev) => ({ ...prev, sales: prev.sales.filter((s) => s.id !== saleId) }));
+    await appendActivityLog('sale_cancelled', 'sale', saleId, `Excluiu o pedido ${sale.orderNumber}${tx ? ' (lançamento financeiro cancelado)' : ''}.`);
   };
 
   const approveCommission = async (commissionId: string) => {
@@ -3502,6 +3552,7 @@ export const SalesProProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteGoal,
         saveSale,
         cancelOrReturnSale,
+        deleteSale,
         approveCommission,
         payCommission,
         saveCommissionSettings,
